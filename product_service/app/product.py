@@ -1,5 +1,3 @@
-
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from uuid import UUID
 from sqlalchemy.orm import Session
@@ -10,14 +8,27 @@ from app.schemas import (
     ProductCreate,
     ProductResponse
 )
+import httpx
+bearer_scheme = HTTPBearer()
 
 
-router = APIRouter()
+SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+ALGORITHM = "HS256"
+AUTH_URL = "http://127.0.0.1:8002"
+
+router = APIRouter(prefix="/products", tags=["Products"])
 
 @router.post("/create", response_model=ProductResponse)
-def create_product(product: ProductCreate, db: Session = Depends(get_db),
-                   user = Depends(require_roles("customer"))):
-    print(f"User {user.name} with role {user.role.name} is creating a product.")
+async def create_product(product: ProductCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    print(f"User {current_user.name} with role {current_user.role} is creating a product.")
+    
+    async with httpx.AsyncClient(timeout=5.0) as client:
+
+    check_role_response = await client.get(
+        f"{AUTH_URL}/check-role/{current_user.role}",
+    )
+
+    check_role_response.raise_for_status()
 
     existing = db.query(Product).filter(Product.name == product.name).first()
     if existing:
@@ -186,3 +197,34 @@ def filter_products(
         "total": len(products),
         "data": products
     }
+
+
+def get_current_user(
+    credentials = Depends(bearer_scheme)
+):
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=[ALGORITHM]
+        )
+
+        return payload
+
+    except JWTError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid token"
+        )
+
+
+
+async def get_profile(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        user_response = await client.get(
+            f"{AUTH_URL}/users/profile",
+            params={"email": current_user["sub"]}
+        )
+
+        user_response.raise_for_status()
+        return user_response.json()

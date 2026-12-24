@@ -14,7 +14,7 @@ from app.database import get_db
 from fastapi import Depends, FastAPI
 from fastapi import APIRouter
 
-router = APIRouter()
+router = APIRouter(prefix="/users", tags=["Users"])
 
 load_dotenv()
 
@@ -42,6 +42,7 @@ def signup(data: UserCreate, db: Session = Depends(get_db)):
         name=data.name.strip(),
         email=email,
         hashed_password=password_hash.hash(data.password),
+        role = data.role
     )
 
     db.add(user)
@@ -52,13 +53,14 @@ def signup(data: UserCreate, db: Session = Depends(get_db)):
 
 
 
-def create_access_token(email: str) -> str:
+def create_access_token(user: User):
     expires_at = datetime.now(timezone.utc) + timedelta(
         minutes=30
     )
 
     payload = {
-        "sub": email,
+        "sub": user.email,
+        "role": user.role.name,
         "exp": expires_at,
     }
 
@@ -78,7 +80,7 @@ def signin(data: SignInRequest, db: Session = Depends(get_db)):
             detail="Invalid email or password",
         )
 
-    access_token = create_access_token(email=user.email)
+    access_token = create_access_token(user)
 
     return {"access_token": access_token, "token_type": "bearer"}
 
@@ -125,3 +127,38 @@ def get_profile(
 ):
     return current_user
 
+@router.get("/check-role")
+def require_roles(*allowed_roles: str):
+    def role_checker(
+        current_user=Depends(get_current_user)
+    ):
+
+        user_role = current_user.role.name
+       
+        if user_role not in allowed_roles:
+
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You don't have permission to access this resource"
+            )
+
+        return current_user
+
+    return role_checker
+
+
+
+@router.get("/profile")
+def get_profile(email:str, db: Session = Depends(get_db)):
+    user = db.query(User).filter(
+        User.email == email
+    ).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    return user
+   

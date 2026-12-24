@@ -75,6 +75,34 @@ def create_order(
         )
 
         db.add(new_order)
+
+         self.db.flush()
+
+        # Create domain event payload
+
+        event_payload = {
+            "order_id": new_order.id,
+            "user_id": new_order.user_id,
+            "total_amount": str(new_order.total_amount),
+            "status": new_order.order_status,
+            "event_type": "order_created"
+        }
+
+        # Save event in outbox
+
+        event = OutboxEvent(
+            event_type="order_created",
+            payload=event_payload
+        )
+
+        self.db.add(event)
+
+        # Order and event are committed together.
+
+        self.db.commit()
+
+        self.db.refresh(order)
+
         db.commit()
         db.refresh(new_order)
 
