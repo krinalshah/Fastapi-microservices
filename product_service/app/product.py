@@ -31,7 +31,7 @@ async def get_current_user(
             SECRET_KEY,
             algorithms=[ALGORITHM]
         )
-u
+
         return payload
 
     except JWTError:
