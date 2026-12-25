@@ -8,13 +8,13 @@ from app.database import (
     get_db
 )
 
-from app.queries.sales import (
+from app.query import (
     get_total_sales,
     get_total_orders,
     get_top_products
 )
 
-from app.models.report import (
+from app.models import (
     OrderSummaryRead,
     OrderItemRead,
     ProcessedEvent

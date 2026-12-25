@@ -3,32 +3,92 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 from sqlalchemy import asc, desc, or_
 from app.database import get_db
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.models.product import Product, Category
-from app.schemas import (
+from app.schema import (
     ProductCreate,
     ProductResponse
 )
 import httpx
+import os
+
 bearer_scheme = HTTPBearer()
 
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY")
 ALGORITHM = "HS256"
-AUTH_URL = "http://127.0.0.1:8002"
+AUTH_URL = "http://127.0.0.1:8002/users"
 
 router = APIRouter(prefix="/products", tags=["Products"])
+
+
+async def get_current_user(
+    credentials = Depends(bearer_scheme)
+):
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=[ALGORITHM]
+        )
+u
+        return payload
+
+    except JWTError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid token"
+        )
+
+
+
+async def get_profile(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        user_response = await client.get(
+            f"{AUTH_URL}/profile",
+            params={"email": current_user["sub"]}
+        )
+
+        user_response.raise_for_status()
+        return user_response.json()
+
+
+
+
+@router.post("/bulk")
+def get_products_bulk(
+    product_ids: list[int],
+    db: Session = Depends(get_db)
+):
+
+    products = db.query(Product).filter(
+        Product.id.in_(product_ids)
+    ).all()
+
+    return [
+        {
+            "id": product.id,
+            "name": product.name,
+            "price": str(product.price),
+            "stock": product.stock,
+            "description": product.description
+        }
+        for product in products
+    ]
+
+
 
 @router.post("/create", response_model=ProductResponse)
 async def create_product(product: ProductCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     print(f"User {current_user.name} with role {current_user.role} is creating a product.")
-    
+
     async with httpx.AsyncClient(timeout=5.0) as client:
 
-    check_role_response = await client.get(
-        f"{AUTH_URL}/check-role/{current_user.role}",
-    )
+        check_role_response = await client.get(
+            f"{AUTH_URL}/check-role/{current_user.role}",
+        )
 
-    check_role_response.raise_for_status()
+        check_role_response.raise_for_status()
 
     existing = db.query(Product).filter(Product.name == product.name).first()
     if existing:
@@ -50,36 +110,32 @@ async def create_product(product: ProductCreate, db: Session = Depends(get_db), 
     return new_product
 
 
-# Pagination: page, page_size
+    # Pagination: page, page_size
 @router.get("/products")
-def get_products(
-    page: int = Query(1, ge=1),
-    page_size: int = Query(10, ge=1, le=100),
-    db: Session = Depends(get_db)
-):
+async def get_products(page: int = Query(1, ge=1),page_size: int = Query(10, ge=1, le=100),db: Session = Depends(get_db)):
     # Calculate offset
-    skip = (page - 1) * page_size
+        skip = (page - 1) * page_size
 
-    # Get total products
-    total = db.query(Product).count()
+        # Get total products
+        total = db.query(Product).count()
 
-    # Get paginated products
-    products = (
-        db.query(Product)
-        .offset(skip)
-        .limit(page_size)
-        .all()
-    )
+        # Get paginated products
+        products = (
+            db.query(Product)
+            .offset(skip)
+            .limit(page_size)
+            .all()
+        )
 
-    total_pages = (total + page_size - 1) // page_size
+        total_pages = (total + page_size - 1) // page_size
 
-    return {
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-        "total_pages": total_pages,
-        "data": products
-    }
+        return {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "data": products
+        }
 
 
 # Pagination: skip, limit
@@ -199,32 +255,3 @@ def filter_products(
     }
 
 
-def get_current_user(
-    credentials = Depends(bearer_scheme)
-):
-    try:
-        payload = jwt.decode(
-            credentials.credentials,
-            SECRET_KEY,
-            algorithms=[ALGORITHM]
-        )
-
-        return payload
-
-    except JWTError:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid token"
-        )
-
-
-
-async def get_profile(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        user_response = await client.get(
-            f"{AUTH_URL}/users/profile",
-            params={"email": current_user["sub"]}
-        )
-
-        user_response.raise_for_status()
-        return user_response.json()

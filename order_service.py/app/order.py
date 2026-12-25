@@ -1,17 +1,29 @@
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload
 from decimal import Decimal
-
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.database import get_db
-from app.models.order_model import Order, OrderItem
+from app.models.order_model import Order, OrderItem,OutboxEvent
 
-from app.schemas.order import (
+from app.schema import (
     OrderCreate,
     OrderResponse,
-    OrderStatusUpdate
+    OrderStatusUpdate,
+    OrderItemCreate,
+    OrderItemResponse,
+    OrderProductResponse
 )
 
+import os 
+
+bearer_scheme = HTTPBearer()
+
+SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+ALGORITHM = "HS256"
+
+AUTH_URL = "http://127.0.0.1:8002/users"
+PRODUCT_SERVICE_URL = "http://127.0.0.1:8002/products"
 
 
 router = APIRouter(
@@ -20,26 +32,105 @@ router = APIRouter(
 )
 
 
-# 1. CREATE ORDER
-@router.post(
-    "/",
-    response_model=OrderResponse,
-    status_code=status.HTTP_201_CREATED
-)
-def create_order(
-    order_data: OrderCreate,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
+import httpx
+from fastapi import HTTPException
+
+PRODUCT_SERVICE_URL = "http://localhost:8001"
+
+def get_current_user(
+    credentials = Depends(bearer_scheme)
 ):
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=[ALGORITHM]
+        )
+
+        return payload
+
+    except JWTError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid token"
+        )
+
+
+
+async def get_profile(db: Session = Depends(get_db), current_user=Depends(get_current_user),product_list: list[int] = Query(...)):
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        user_response = await client.get(
+            f"{AUTH_URL}/profile",
+            params={"email": current_user["sub"]}
+        )
+
+        user_response.raise_for_status()
+        return user_response.json()
+
+async def get_products_bulk(product_ids: list[int]):
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+
+            response = await client.post(
+                f"{PRODUCT_SERVICE_URL}/products/bulk",
+                json={"product_ids": product_ids}
+            )
+
+            response.raise_for_status()
+
+            return response.json()
+
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=503,
+            detail="Product Service unavailable"
+        )
+
+    except httpx.HTTPStatusError:
+        raise HTTPException(
+            status_code=502,
+            detail="Failed to fetch products"
+        )
+
+
+
+# 1. CREATE ORDER
+@router.post( "/",response_model=OrderResponse,status_code=status.HTTP_201_CREATED)
+async def create_order (order_data: OrderCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_profile)
+    ):
+
     try:
         total_amount = Decimal("0.00")
         order_items = []
 
+        # Step 1: Collect all product IDs
+        product_ids = [
+            item.product_id
+            for item in order_data.items
+        ]
+
+        if len(product_ids) != len(set(product_ids)):
+            raise HTTPException(
+                status_code=400,
+                detail="Duplicate product IDs are not allowed"
+            )
+
+        # Step 2: Call Product Service ONCE
+        products = await get_products_bulk(product_ids)
+
+        # Step 3: Convert product list into dictionary
+        product_map = {
+            product["id"]: product
+            for product in products
+        }
+
+        # Step 4: Validate and calculate prices
         for item in order_data.items:
 
-            product = db.query(Product).filter(
-                Product.id == item.product_id
-            ).first()
+            product = product_map.get(item.product_id)
 
             if not product:
                 raise HTTPException(
@@ -53,19 +144,27 @@ def create_order(
                     detail="Quantity must be greater than zero"
                 )
 
-            item_price = Decimal(str(product.price))
+            if product["stock"] < item.quantity:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Insufficient stock for {product['name']}"
+                )
+
+            item_price = Decimal(product["price"])
+
             subtotal = item_price * item.quantity
 
             total_amount += subtotal
 
             order_items.append(
                 OrderItem(
-                    product_id=product.id,
+                    product_id=product["id"],
                     quantity=item.quantity,
                     price=item_price
                 )
             )
 
+        # Step 5: Create order
         new_order = Order(
             user_id=current_user.id,
             total_amount=total_amount,
@@ -75,34 +174,22 @@ def create_order(
         )
 
         db.add(new_order)
+        db.flush()
 
-         self.db.flush()
-
-        # Create domain event payload
-
-        event_payload = {
-            "order_id": new_order.id,
-            "user_id": new_order.user_id,
-            "total_amount": str(new_order.total_amount),
-            "status": new_order.order_status,
-            "event_type": "order_created"
-        }
-
-        # Save event in outbox
-
+        # Step 6: Create outbox event
         event = OutboxEvent(
             event_type="order_created",
-            payload=event_payload
+            payload={
+                "order_id": new_order.id,
+                "user_id": new_order.user_id,
+                "total_amount": str(total_amount),
+                "status": "pending"
+            }
         )
 
-        self.db.add(event)
+        db.add(event)
 
-        # Order and event are committed together.
-
-        self.db.commit()
-
-        self.db.refresh(order)
-
+        # Step 7: Commit
         db.commit()
         db.refresh(new_order)
 
@@ -240,3 +327,7 @@ def delete_order(
     return {
         "message": "Order deleted successfully"
     }
+
+
+
+

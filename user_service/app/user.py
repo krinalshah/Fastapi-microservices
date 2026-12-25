@@ -128,14 +128,13 @@ def get_profile(
     return current_user
 
 @router.get("/check-role")
-def require_roles(*allowed_roles: str):
+def require_roles(role):
     def role_checker(
-        current_user=Depends(get_current_user)
     ):
 
-        user_role = current_user.role.name
+      
        
-        if user_role not in allowed_roles:
+        if role != "admin":
 
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

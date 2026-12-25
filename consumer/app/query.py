@@ -1,6 +1,6 @@
 from sqlalchemy import func, desc
 
-from app.models.report import (
+from app.models import (
     OrderSummaryRead,
     OrderItemRead
 )
