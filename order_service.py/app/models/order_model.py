@@ -70,6 +70,7 @@ class OutboxEvent(Base):
         primary_key=True
     )
 
+    # Ex: order_create, order_delete, order_update
     event_type: Mapped[str] = mapped_column(
         String(100),
         nullable=False
@@ -80,6 +81,7 @@ class OutboxEvent(Base):
         nullable=False
     )
 
+    # This field shows data publish on redis.
     published_at: Mapped[DateTime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True

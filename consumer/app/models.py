@@ -92,6 +92,7 @@ class ProcessedEvent(Base):
 
     __tablename__ = "processed_events"
 
+    # OutboxEvent id. (to verify this data already inserted in read db)
     event_id = Column(
         UUID(as_uuid=True),
         primary_key=True
