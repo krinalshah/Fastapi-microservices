@@ -81,12 +81,13 @@ def get_products_bulk(
 
 @router.post("/create", response_model=ProductResponse)
 async def create_product(product: ProductCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    print(f"User {current_user.name} with role {current_user.role} is creating a product.")
+    print(f"User {current_user.get('sub')} with role {current_user.get('role')} is creating a product.")
 
     async with httpx.AsyncClient(timeout=5.0) as client:
 
         check_role_response = await client.get(
-            f"{AUTH_URL}/check-role/{current_user.role}",
+            f"{AUTH_URL}/check-role/",
+            params={"role": current_user.get('role')}
         )
 
         check_role_response.raise_for_status()
