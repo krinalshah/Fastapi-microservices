@@ -7,8 +7,8 @@ redis_client = redis.Redis(
     decode_responses=True
 )
 
-STREAM_NAME = "orders:events"
+STREAM_NAME = "orders:events" # Identifies where messages are stored.
 
-GROUP_NAME = "reporting-group"
+GROUP_NAME = "reporting-group" # A consumer group allows multiple workers to process messages from the same Redis Stream.
 
-CONSUMER_NAME = "reporting-worker-1"
+CONSUMER_NAME = "reporting-worker-1" # This identifies an individual worker inside the consumer group.

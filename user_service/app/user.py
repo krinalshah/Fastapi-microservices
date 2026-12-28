@@ -13,8 +13,10 @@ from typing import Annotated
 from app.database import get_db
 from fastapi import Depends, FastAPI
 from fastapi import APIRouter
+from pwdlib import PasswordHash
 
 router = APIRouter(prefix="/users", tags=["Users"])
+password_hash = PasswordHash.recommended()
 
 load_dotenv()
 
@@ -41,7 +43,7 @@ def signup(data: UserCreate, db: Session = Depends(get_db)):
     user = User(
         name=data.name.strip(),
         email=email,
-        hashed_password=password_hash.hash(data.password),
+        password_hash=password_hash.hash(data.password),
         role = data.role
     )
 
@@ -60,7 +62,7 @@ def create_access_token(user: User):
 
     payload = {
         "sub": user.email,
-        "role": user.role.name,
+        "role": user.role,
         "exp": expires_at,
     }
 
@@ -74,7 +76,7 @@ def signin(data: SignInRequest, db: Session = Depends(get_db)):
         User.email == email
     ).first()
 
-    if not user or not password_hash.verify(data.password, user.hashed_password):
+    if not user or not password_hash.verify(data.password, user. password_hash):
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password",

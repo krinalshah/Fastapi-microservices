@@ -11,6 +11,7 @@ from app.schema import (
 )
 import httpx
 import os
+import jwt
 
 bearer_scheme = HTTPBearer()
 
@@ -34,7 +35,7 @@ async def get_current_user(
 
         return payload
 
-    except JWTError:
+    except:
         raise HTTPException(
             status_code=401,
             detail="Invalid token"
