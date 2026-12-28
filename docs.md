@@ -68,4 +68,6 @@ STREAM_NAME = redis is common for all microservice. so for each microservice men
 
 # 4. Consumer / app:
 - To get all the data into here to read operation of all over project.
-- data comes from redis events payload of all microservices models.
+- data comes from redis events (payload) of all microservices models.
+
+# order_consumer.py ->understand code.
